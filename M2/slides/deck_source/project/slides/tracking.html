@@ -1,0 +1,19 @@
+<section id="tracking" class="alt" data-transition="fade">
+<p class="eyebrow">Result 4 · What goes wrong</p>
+<h2 class="title">The model loses its place</h2>
+<div class="t-grid">
+<div>
+<p class="mono">Start with 16: +18, −15, +16, −18, +5, …</p>
+<div class="tx-row">
+<div class="tx"><p class="tx-h">Qwen3-4B, bf16</p><p class="mono">Step 1: 16 + 18 = 34<br>Step 2: 34 − 15 = 19<br>Step 3: 19 + 16 = 35<br>Step 4: 35 − 18 = 17<br>Step 5: 17 + 5 = 22<br><span class="right">Answer: 54 (right)</span></p></div>
+<div class="tx"><p class="tx-h">Qwen3-4B, 3-bit</p><p class="mono">Step 1: 16 + 18 = 34<br>Step 2: 34 − 15 = 19<br>Step 3: 19 + 16 = 35<br><span class="wrong">Step 4: 35 + 16 = 51</span><br>Step 5: 51 + 18 = 69<br><span class="wrong">Answer: 90 (wrong)</span></p></div>
+</div>
+<p class="cap">The math on every line is correct, but from step 4 on, the 3-bit model is one instruction behind.</p>
+</div>
+<div class="figcol">
+<img class="fig" src="/_blob/4af07abec6c16def51857aa4a6979a74" alt="Type of first error for Qwen3-4B at 3 bits. Arithmetic, 194 failed chains: 70 percent followed the wrong instruction, 25 percent lost track of the state, 5 percent miscalculated. Box swaps, 835 failed chains: 20 percent wrong instruction, 75 percent lost track of the state, 5 percent other." style="width:888px; height:383px;">
+<p class="cap">Type of the first wrong step, Qwen3-4B at 3 bits. Only 10 of the 194 failed arithmetic chains start with a calculation error.</p>
+</div>
+</div>
+<aside>[~17 s] And they’re mostly not math mistakes. Every line here is computed correctly, but from step 4 the 3-bit model is one instruction behind. Only 10 of 194 failed arithmetic chains start with a calculation error.</aside>
+</section>

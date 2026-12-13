@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Small Errors, Long Chains: M2 poster</title>
+<!--
+  M2 poster, 40 x 27 in landscape. Every number comes from results/tables/ (see RESULTS.md).
+  Render: .venv/bin/python scripts/render_m2.py   (PNG at 250 PPI + PDF in M2/)
+-->
+<style>
+  @page { size: 40in 27in; margin: 0; }
+  :root {
+    --red: #C8102E;      /* Northeastern red */
+    --ink: #191919;
+    --ink2: #555555;
+    --card: #F4F2F0;
+    --rule: #DDD8D3;
+    --good: #0aac23; --bad: #dc3c3d; --mid: #f2a600;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 40in; height: 27in; }
+  body {
+    font-family: Arial, Helvetica, sans-serif;
+    color: var(--ink);
+    background: #ffffff;
+    font-size: 30pt;
+    line-height: 1.25;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    overflow: hidden;
+  }
+
+  /* ---------- header (15% of the height) ---------- */
+  header {
+    height: 3.95in;
+    display: grid;
+    grid-template-columns: 7.2in 1fr 3.2in;
+    align-items: center;
+    padding: 0.25in 0.6in 0.2in;
+    border-bottom: 0.14in solid var(--red);
+  }
+  header .logo { width: 6.6in; }
+  header .seal { width: 2.7in; justify-self: end; }
+  .titleblock { text-align: center; }
+  h1 { font-size: 76pt; line-height: 1.04; font-weight: 700; letter-spacing: -0.5pt; }
+  h1 .q { color: var(--red); }
+  .byline { margin-top: 0.12in; font-size: 36pt; }
+  .byline b { font-weight: 700; }
+  .affil { margin-top: 0.04in; font-size: 24pt; color: var(--ink2); }
+
+  /* ---------- body grid ---------- */
+  main {
+    display: grid;
+    grid-template-columns: 9.1in 9.1in 1fr;
+    column-gap: 0.45in;
+    padding: 0.3in 0.6in 0;
+    height: calc(27in - 3.95in - 0.55in);
+  }
+  .col { display: flex; flex-direction: column; gap: 0.17in; min-height: 0; }
+  .col.results { gap: 0.13in; }
+
+  h2 {
+    display: flex; align-items: center; gap: 0.18in;
+    background: var(--ink); color: #fff;
+    font-size: 40pt; font-weight: 700;
+    padding: 0.08in 0.25in; border-radius: 0.12in;
+  }
+  h2 .n {
+    display: inline-grid; place-items: center;
+    width: 0.62in; height: 0.62in; border-radius: 50%;
+    background: var(--red); color: #fff; font-size: 32pt;
+  }
+  h3 { font-size: 33pt; font-weight: 700; line-height: 1.15; }
+  h3 .accent { color: var(--red); }
+  p { font-size: 29pt; }
+  .muted { color: var(--ink2); }
+  .small { font-size: 23pt; line-height: 1.25; }
+  .caption { font-size: 22pt; color: var(--ink2); line-height: 1.25; }
+  b { font-weight: 700; }
+
+  .card { background: var(--card); border-radius: 0.14in; padding: 0.2in 0.26in; }
+  .card.rq { background: #fff; border: 0.05in solid var(--red); }
+  img.fig { display: block; width: 100%; height: auto; }
+
+  /* hypotheses */
+  .hyp { display: grid; grid-template-columns: 1fr auto; column-gap: 0.2in; row-gap: 0.14in; align-items: center; }
+  .hyp .h { font-size: 26pt; line-height: 1.22; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 0.08in; white-space: nowrap;
+    font-size: 22pt; font-weight: 700; padding: 0.05in 0.14in; border-radius: 0.3in;
+    border: 0.03in solid currentColor; background: #fff;
+  }
+  .badge.good { color: #0b7a1c; } .badge.bad { color: #b52a2b; } .badge.mid { color: #8a5d00; }
+  .badge .i { font-size: 24pt; }
+
+  /* example transcript */
+  .example { display: grid; grid-template-columns: 1fr 1fr; gap: 0.18in; }
+  .tx { background: #fff; border-radius: 0.1in; padding: 0.12in 0.16in; border: 0.02in solid var(--rule); }
+  .tx .who { font-size: 21pt; font-weight: 700; margin-bottom: 0.04in; }
+  .tx pre { font-family: Menlo, "Courier New", monospace; font-size: 19.5pt; line-height: 1.32; white-space: pre; }
+  .tx pre .bad { background: #fbd9cc; color: #7a0e12; font-weight: 700; border-radius: 0.04in; }
+  .tx pre .ok { color: #0b7a1c; font-weight: 700; }
+  .prob { font-family: Menlo, "Courier New", monospace; font-size: 19pt; line-height: 1.3; }
+
+  /* pipeline */
+  .pipe { display: flex; flex-direction: column; gap: 0; }
+  .stage { display: grid; grid-template-columns: 0.7in 1fr; column-gap: 0.18in; align-items: center;
+           background: var(--card); border-radius: 0.12in; padding: 0.09in 0.2in; }
+  .stage .k { display: grid; place-items: center; width: 0.62in; height: 0.62in; border-radius: 0.1in;
+              background: var(--red); color: #fff; font-weight: 700; font-size: 26pt; }
+  .stage .t { font-size: 25pt; line-height: 1.2; }
+  .stage .t b { font-size: 27pt; }
+  .arrow { height: 0.24in; display: grid; place-items: center; }
+  .arrow::before { content: ""; width: 0; height: 0; border-left: 0.2in solid transparent;
+                   border-right: 0.2in solid transparent; border-top: 0.18in solid var(--ink2); }
+
+  .tasks { display: grid; grid-template-columns: 1fr 1fr; gap: 0.18in; }
+  .tasks .card { padding: 0.14in 0.18in; }
+  .tasks h3 { font-size: 27pt; margin-bottom: 0.04in; }
+
+  /* stat tiles */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.16in; }
+  .tile { background: var(--card); border-radius: 0.12in; padding: 0.12in 0.16in; }
+  .tile .v { font-size: 48pt; font-weight: 700; line-height: 1.05; }
+  .tile .l { font-size: 20pt; color: var(--ink2); line-height: 1.2; }
+
+  /* progress */
+  ul.status { list-style: none; display: flex; flex-direction: column; gap: 0.08in; }
+  ul.status li { display: grid; grid-template-columns: 0.5in 1fr; font-size: 24pt; line-height: 1.22; }
+  ul.status .ic { font-weight: 700; }
+  ul.status .done { color: #0b7a1c; } ul.status .wait { color: #8a5d00; } ul.status .todo { color: var(--ink2); }
+
+  table.plan { width: 100%; border-collapse: collapse; font-size: 22pt; line-height: 1.2; }
+  table.plan td { padding: 0.06in 0.08in; border-top: 0.02in solid var(--rule); vertical-align: top; }
+  table.plan td:first-child { font-weight: 700; white-space: nowrap; width: 1.55in; }
+
+  /* results */
+  .headline { display: flex; align-items: baseline; gap: 0.25in; }
+  .fig-row { display: grid; grid-template-columns: 1fr 1fr; column-gap: 0.4in; }
+  .fig-row > div { display: flex; flex-direction: column; gap: 0.08in; }
+  table.rule { width: 100%; border-collapse: collapse; font-size: 22pt; line-height: 1.2; }
+  table.rule th { text-align: left; font-size: 22pt; color: var(--ink2); font-weight: 700; padding: 0 0.12in 0.06in; }
+  table.rule td { padding: 0.07in 0.12in; border-top: 0.02in solid var(--rule); vertical-align: top; }
+  table.rule td:first-child { font-weight: 700; white-space: nowrap; }
+  .sw { display: inline-block; width: 0.26in; height: 0.26in; border-radius: 0.05in; vertical-align: -0.02in; margin-right: 0.1in; }
+  .bottom-row { display: grid; grid-template-columns: 1.15fr 1fr; column-gap: 0.4in; }
+
+  footer { position: absolute; left: 0.6in; right: 0.6in; bottom: 0.13in; font-size: 17pt; color: var(--ink2); }
+</style>
+</head>
+<body>
+
+<header>
+  <img class="logo" src="assets/khoury_logo.png" alt="Northeastern University Khoury College of Computer Sciences">
+  <div class="titleblock">
+    <h1>Small Errors, Long Chains: <span class="q">Does Quantization<br>Error Compound with Reasoning Depth?</span></h1>
+    <div class="byline"><b>Team 36</b> &nbsp;·&nbsp; <b>Sumer Shinde</b></div>
+    <div class="affil">CS6180 Generative AI, Fall 2026 &nbsp;·&nbsp; Khoury College of Computer Sciences, Northeastern University &nbsp;·&nbsp; shinde.su@northeastern.edu &nbsp;·&nbsp; December 2026</div>
+  </div>
+  <img class="seal" src="assets/neu_seal.png" alt="Northeastern University seal">
+</header>
+
+<main>
+  <!-- ===================== column 1: intro & objectives ===================== -->
+  <section class="col">
+    <h2><span class="n">1</span>Why it matters</h2>
+    <p>People who run LLMs locally mostly use <b>4-bit</b> weights, which take about 3.6&times; less memory. Benchmarks make this look almost free, but most benchmark questions take <b>one step</b>. Agents and step-by-step reasoning take <b>many steps in a row</b>.</p>
+    <div>
+      <h3>Small errors at each step <span class="accent">add up</span></h3>
+      <img class="fig" src="../figures/m2_concept_compounding.svg" alt="Chains fully correct vs steps for per-step error 1%, 3%, 10%">
+      <div class="caption">If each step fails independently with probability &epsilon;, an N-step chain is fully right with probability (1&minus;&epsilon;)<sup>N</sup>.</div>
+    </div>
+
+    <h2><span class="n">2</span>Question &amp; hypotheses</h2>
+    <div class="card rq">
+      <p><b>If only the number of reasoning steps changes, does low-bit quantization hurt more on longer chains?</b> And is the extra error the same at every step, or does it grow further into the chain?</p>
+    </div>
+    <div class="hyp">
+      <div class="h"><b>H1</b> The gap grows with depth, and per-step error goes 3-bit &gt; 4-bit &gt; 8-bit &asymp; bf16</div>
+      <span class="badge good"><span class="i">&#10003;</span>Supported</span>
+      <div class="h"><b>H2</b> Quantization adds the <i>same</i> small chance of a mistake at every step</div>
+      <span class="badge bad"><span class="i">&#10007;</span>Rejected</span>
+      <div class="h"><b>H3</b> Writing out each step reduces the damage</div>
+      <span class="badge mid"><span class="i">&#9680;</span>Partly</span>
+    </div>
+
+    <div class="card">
+      <h3 style="font-size:28pt">An example of a long-chain failure</h3>
+      <div class="prob" style="margin:0.06in 0 0.1in">Start with 16: +18, &minus;15, +16, &minus;18, +5, +4, +12, +16</div>
+      <div class="example">
+        <div class="tx"><div class="who">Qwen3-4B, bf16</div><pre>Step 1: 16 + 18 = 34
+Step 2: 34 - 15 = 19
+Step 3: 19 + 16 = 35
+Step 4: 35 - 18 = 17
+Step 5: 17 + 5 = 22   &#8230;
+<span class="ok">Answer: 54 &#10003;</span></pre></div>
+        <div class="tx"><div class="who">Qwen3-4B, 3-bit</div><pre>Step 1: 16 + 18 = 34
+Step 2: 34 - 15 = 19
+Step 3: 19 + 16 = 35
+<span class="bad">Step 4: 35 + 16 = 51</span>
+Step 5: 51 + 18 = 69  &#8230;
+<span class="bad">Answer: 90 &#10007;</span></pre></div>
+      </div>
+      <div class="caption" style="margin-top:0.08in">The math on every line is correct, but from step 4 on, the 3-bit model is <b>one instruction behind</b>.</div>
+    </div>
+  </section>
+
+  <!-- ===================== column 2: method, pipeline, progress ===================== -->
+  <section class="col">
+    <h2><span class="n">3</span>Method &amp; pipeline</h2>
+    <div class="tasks">
+      <div class="card"><h3>Arithmetic chains</h3><div class="small">Start with 37; add 8; multiply by 2; &hellip; Values stay in 1&ndash;99, so all steps are equally hard.</div></div>
+      <div class="card"><h3>Box swaps</h3><div class="small">5 boxes; swap A and C; &hellip; then &ldquo;what is in box B?&rdquo; Only tests state tracking.</div></div>
+    </div>
+    <div class="pipe">
+      <div class="stage"><div class="k">1</div><div class="t"><b>Generate items</b>: 200 per depth (N = 1, 2, 4, 8, 12, 16), all steps saved</div></div>
+      <div class="arrow"></div>
+      <div class="stage"><div class="k">2</div><div class="t"><b>Prompt</b>: the same 3-step worked example each time; answer step by step or directly</div></div>
+      <div class="arrow"></div>
+      <div class="stage"><div class="k">3</div><div class="t"><b>Quantize</b>: MLX round-to-nearest, group size 64, at bf16 / 8 / 5 / 4 / 3 bits</div></div>
+      <div class="arrow"></div>
+      <div class="stage"><div class="k">4</div><div class="t"><b>Run</b>: Qwen3 0.6B / 1.7B / 4B, non-thinking mode, greedy decoding, on my M1 Pro</div></div>
+      <div class="arrow"></div>
+      <div class="stage"><div class="k">5</div><div class="t"><b>Grade</b>: find the first wrong step and label the error type (no LLM judge)</div></div>
+      <div class="arrow"></div>
+      <div class="stage"><div class="k">6</div><div class="t"><b>Analyze</b>: McNemar tests with Holm correction, per-step error &epsilon; (bootstrap CIs), first-error hazard</div></div>
+    </div>
+    <div class="caption">Only depth and precision change. Every precision answers the same items, so each comparison is paired. A 1,000-question MMLU subset is the one-step baseline.</div>
+    <div class="tiles">
+      <div class="tile"><div class="v">72,000</div><div class="l">graded answers<br>(+15,000 MMLU)</div></div>
+      <div class="tile"><div class="v">23 h</div><div class="l">on my Apple M1 Pro<br>(16 GB)</div></div>
+      <div class="tile"><div class="v">6.3 M</div><div class="l">generated<br>tokens</div></div>
+    </div>
+
+    <h2><span class="n">4</span>Progress &amp; plan</h2>
+    <ul class="status">
+      <li><span class="ic done">&#10003;</span><span><b>Pipeline built</b> (Python package <i>qdepth</i>): task generators, prompts, step grader, MLX quantization, unit tests</span></li>
+      <li><span class="ic done">&#10003;</span><span><b>Full sweep finished</b>: 3 models &times; 5 precisions &times; 2 tasks &times; 2 formats &times; 6 depths</span></li>
+      <li><span class="ic done">&#10003;</span><span><b>Analysis done</b>: accuracy gaps, per-step error, hazard curves, error types</span></li>
+      <li><span class="ic wait">&#9680;</span><span><b>Qwen3-8B</b>: the GPU notebook is ready and matches MLX exactly, but it needs a GPU with over 20 GB</span></li>
+    </ul>
+    <table class="plan">
+      <tr><td>Dec 6&ndash;8</td><td>Separate step position from steps remaining; try shorter and longer worked examples</td></tr>
+      <tr><td>Dec 8&ndash;10</td><td>Run GSM-Symbolic (word problems); test llama.cpp&rsquo;s Q4_K_M</td></tr>
+      <tr><td>Dec 10&ndash;14</td><td>Write the report and release the code; run Qwen3-8B if I can get a GPU</td></tr>
+    </table>
+  </section>
+
+  <!-- ===================== column 3: results ===================== -->
+  <section class="col results">
+    <h2><span class="n">5</span>Results</h2>
+    <h3>Quantization <span class="accent">costs more on longer chains</span>, and one-step benchmarks miss it</h3>
+    <img class="fig" src="../figures/m2_heatmap_gap.svg" alt="Heatmap of accuracy change vs bf16 by model, precision and depth, plus MMLU">
+    <div class="caption" style="margin-top:-0.08in">At 4 bits, Qwen3-4B loses 0 points on 1-step arithmetic and 3.2 on MMLU, but 4 to 9.5 points on 16-step chains (1.7B loses 18.5 to 27.5). 8-bit matches bf16 in every step-by-step cell, and 0.6B falls apart at 3 bits.</div>
+
+    <div class="fig-row">
+      <div>
+        <h3>The error rate <span class="accent">climbs</span>, then levels off</h3>
+        <img class="fig" src="../figures/m2_hazard_4b.svg" alt="First-error hazard by step for Qwen3-4B">
+        <div class="caption">Qwen3-4B: the chance that a chain still correct before step k first goes wrong at step k. If the rate were constant, these lines would be flat.</div>
+      </div>
+      <div>
+        <h3>Most errors are <span class="accent">tracking</span> mistakes</h3>
+        <img class="fig" src="../figures/m2_error_types_4b3.svg" alt="Types of first error for Qwen3-4B at 3 bits">
+        <div class="caption">Type of the first wrong step, Qwen3-4B at 3 bits. Only 10 of the 194 failed arithmetic chains begin with a calculation error.</div>
+        <div class="card" style="margin-top:0.06in; padding:0.12in 0.2in">
+          <div class="small"><b>H3, partly:</b> on 2-step arithmetic, 3-bit 4B loses <b>45.5</b> points answering directly and <b>0</b> when it writes the steps. Even bf16 can&rsquo;t answer long chains directly, so the full test isn&rsquo;t possible.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-row">
+      <div class="card" style="padding:0.16in 0.24in">
+        <h3 style="font-size:29pt; margin-bottom:0.06in">Choosing a bit-width by chain length (1.7B, 4B)</h3>
+        <table class="rule">
+          <tr><td><span class="sw" style="background:#f2a07b"></span>8-bit</td><td>No measurable loss at any depth</td></tr>
+          <tr><td><span class="sw" style="background:#e0442f"></span>5-bit</td><td>No significant loss; a few more box-swap errors per step</td></tr>
+          <tr><td><span class="sw" style="background:#a31621"></span>4-bit</td><td>Within 5 points up to 8 steps; loses 4 to 27.5 points at 16</td></tr>
+          <tr><td><span class="sw" style="background:#5c0a10"></span>3-bit</td><td>Only usable for short arithmetic, and only on 4B</td></tr>
+        </table>
+      </div>
+      <div class="card" style="padding:0.16in 0.24in">
+        <h3 style="font-size:29pt; margin-bottom:0.06in">What this means</h3>
+        <ul class="status">
+          <li><span class="ic">&#9656;</span><span>4-bit is close to lossless only on <b>short</b> tasks</span></li>
+          <li><span class="ic">&#9656;</span><span>Larger models hold up better, but the depth effect is <b>still there</b></span></li>
+          <li><span class="ic">&#9656;</span><span>Quantized models <b>lose their place</b> in long chains, so test at the chain length you use</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>Refs: Dziri et al. 2023 (Faith and Fate) · Kurtić et al. 2024 · Liu et al. 2025 (Quantization Hurts Reasoning?) · Dutta et al. 2024 · Ouyang et al. 2025 · Mirzadeh et al. 2025 (GSM-Symbolic) · Hendrycks et al. 2021 (MMLU) · Yang et al. 2025 (Qwen3) · Hannun et al. 2023 (MLX)</span>
+</footer>
+</body>
+</html>

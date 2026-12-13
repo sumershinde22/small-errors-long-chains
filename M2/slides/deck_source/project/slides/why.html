@@ -1,0 +1,19 @@
+<section id="why" data-transition="fade">
+<p class="eyebrow">Why it matters</p>
+<h2 class="title">Most benchmarks only test one step</h2>
+<div class="why-grid">
+<div class="points">
+<div><p class="pt-h">4-bit is the default</p><p class="body">Local tools run models at 4 bits, using about 3.6× less memory.</p></div>
+<div><p class="pt-h">Benchmarks say it’s fine</p><p class="body">But an MMLU question only takes one step.</p></div>
+<div><p class="pt-h">Real tasks take many steps</p><p class="body">Small errors at each step add up over a long chain.</p></div>
+</div>
+<div class="figcol">
+<img class="fig" src="/_blob/5a2efaab771ad6a661f5bdc1e0893e7e" alt="Share of chains fully correct as steps grow from 1 to 16, for per-step error rates of 1, 3 and 10 percent: 85, 61 and 19 percent at 16 steps" style="width:840px; height:411px;">
+<p class="cap">Each line shows a per-step error rate ε and how many 16-step chains would still be fully correct.</p>
+</div>
+</div>
+<div class="rq">
+<p class="rq-text"><b>Question:</b> if only the number of steps changes, does quantization hurt more on longer chains, and is the extra error the same at every step?</p>
+</div>
+<aside>[~33 s] Local tools run open models at 4 bits by default, and benchmarks make that look almost free. But a benchmark question is usually one step, and agents take many steps in a row. Small errors add up: at 3 percent per step, only 61 percent of 16-step chains come out right. So does quantization hurt more on longer chains, and is the extra error the same at every step?</aside>
+</section>

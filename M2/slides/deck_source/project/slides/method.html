@@ -1,0 +1,25 @@
+<section id="method" class="alt" data-transition="fade">
+<p class="eyebrow">Method</p>
+<h2 class="title">Only depth and precision change</h2>
+<div class="m-grid">
+<div class="cards">
+<div class="card"><h3 class="card-h">Arithmetic chains</h3><p class="mono">Start with 16: +18, −15, +16, …</p><p class="cap">Values stay between 1 and 99, so all steps are equally hard.</p></div>
+<div class="card"><h3 class="card-h">Box swaps</h3><p class="mono">Swap A and C; … What is in B?</p><p class="cap">It only tests state tracking.</p></div>
+</div>
+<table class="factors">
+<tr><th style="width:26%">Factor</th><th>Levels</th></tr>
+<tr><td>Depth</td><td>1, 2, 4, 8, 12, 16 steps</td></tr>
+<tr><td>Precision</td><td>bf16, 8, 5, 4, 3 bits (MLX, group size 64)</td></tr>
+<tr><td>Models</td><td>Qwen3 0.6B, 1.7B, 4B (non-thinking mode)</td></tr>
+<tr><td>Format</td><td>Step by step, or a direct answer</td></tr>
+<tr><td>Items</td><td>200 per cell, the same for every precision</td></tr>
+<tr><td>Grading</td><td>Rule-based, finds the first wrong step</td></tr>
+</table>
+</div>
+<div class="kpis">
+<div class="kpi"><p class="kpi-n">72,000</p><p class="cap">graded answers, greedy decoding</p></div>
+<div class="kpi"><p class="kpi-n">23 h</p><p class="cap">on my Apple M1 Pro (16 GB)</p></div>
+<div class="kpi"><p class="kpi-n">15,000</p><p class="cap">MMLU answers as a one-step baseline</p></div>
+</div>
+<aside>[~27 s] To isolate depth, I built two tasks where every step is equally hard: arithmetic chains and box swaps. I varied depth from 1 to 16 steps and precision from bf16 to 3 bits, on three Qwen3 sizes, with the same 200 items per cell. A rule-based grader finds the first wrong step. That’s 72,000 graded answers.</aside>
+</section>

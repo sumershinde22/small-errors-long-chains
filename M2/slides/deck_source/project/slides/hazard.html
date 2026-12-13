@@ -1,0 +1,13 @@
+<section id="hazard" data-transition="fade">
+<p class="eyebrow">Result 3 · H2 rejected</p>
+<h2 class="title">The error rate isn’t constant</h2>
+<div class="row">
+<img class="fig" src="/_blob/384229aae8057d40bc2f034adb4d646b" alt="First-error hazard by step for Qwen3-4B. At 3 bits, arithmetic rises from 0.4 percent at steps 1 and 2 to 4.3 percent at steps 5 to 8; box swaps rise from 10 percent at step 1 to 44 percent at steps 3 to 4, then fall to 11 percent. bf16 and 4-bit stay low." style="width:1180px; height:610px;">
+<div class="side" style="width:436px;">
+<p class="body">If every step had the same error rate, the curves would be <b>flat</b>, like the thin line.</p>
+<p class="body">At 3 bits, errors get <b>more likely over the first few steps</b>, then level off or drop.</p>
+<p class="body">This also holds within chains of one length, not just when lengths are pooled.</p>
+</div>
+</div>
+<aside>[~21 s] Second, the extra error isn’t constant. This is the chance a chain first goes wrong at step k. A constant rate would be flat, like the thin line. At 3 bits, errors get more likely over the first few steps, then level off.</aside>
+</section>

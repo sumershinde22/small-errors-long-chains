@@ -1,0 +1,15 @@
+<section id="close" class="dark spread">
+<div>
+<p class="eyebrow">Takeaway</p>
+<h2 class="statement">4-bit is close to lossless on short tasks, not long ones. Test at the chain length you need.</h2>
+</div>
+<table class="rule">
+<tr><th style="width:20%">Precision</th><th>Accuracy loss with depth (Qwen3 1.7B and 4B, step by step)</th></tr>
+<tr><td>8-bit</td><td>No measurable loss</td></tr>
+<tr><td>5-bit</td><td>No significant loss; a few more box-swap errors per step</td></tr>
+<tr><td>4-bit</td><td>Within 5 points up to 8 steps; loses 4 to 27.5 points at 16</td></tr>
+<tr><td>3-bit</td><td>Only usable for short arithmetic, and only on 4B</td></tr>
+</table>
+<p class="thanks">Thank you · Sumer Shinde</p>
+<aside>[~11 s] So 4-bit is close to lossless on short tasks, but not long ones. Test at the chain length you need. Thanks for watching.</aside>
+</section>

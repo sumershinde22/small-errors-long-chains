@@ -1,7 +1,6 @@
 # Small Errors, Long Chains: does quantization error compound with reasoning depth?
 
-CS6180 Generative AI (Fall 2026) final project, Sumer Shinde. This repository holds the code; the
-final report is submitted separately.
+CS6180 Generative AI (Fall 2026) final project, Sumer Shinde.
 
 **Question.** When the number of reasoning steps is the only thing that changes, does the
 accuracy cost of low-bit weight quantization grow with depth? If so, is that a constant extra

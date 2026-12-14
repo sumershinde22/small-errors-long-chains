@@ -6,13 +6,6 @@ results/logs/
 results/check/
 /*.log
 # LaTeX build files
-M1/*.aux
-M1/*.log
-M1/*.out
-M1/*.fls
-M1/*.fdb_latexmk
-M1/*.synctex.gz
-M1/*.blg
 M3/*.aux
 M3/*.log
 M3/*.out
@@ -27,6 +20,7 @@ M3/*.bbl
 /Poster templates/
 # Code-only snapshot made before this repository existed; superseded by it
 /qdepth-project.zip
-# Original headshot photo: it carries GPS location data. The slides use
-# M2/slides/assets/headshot_square.jpg, which has none.
-/M2/IMG_8512.jpeg
+
+# Generated outputs and the report are kept locally, not in the repository
+results/
+M3/

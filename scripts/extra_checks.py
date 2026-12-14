@@ -1,4 +1,4 @@
-"""Extra checks behind RESULTS.md that scripts/analyze.py does not produce.
+"""Extra checks behind numbers in the report that scripts/analyze.py does not produce.
 
 Reads the graded items that analyze.py writes (graded_items.csv.gz) plus the raw generations,
 prints a short report and writes extra_*.csv next to the graded items:
@@ -17,10 +17,8 @@ prints a short report and writes extra_*.csv next to the graded items:
 * extra_template_echo.csv: direct answers that copy the template ("Answer: <number>");
 * extra_mmlu_letters.csv: MMLU accuracy and share of predictions per answer letter.
 
-Only items in the graded table are used, so the pass-1 numbers can be reproduced after pass 2
-has added items to results/raw:
-
-    python scripts/extra_checks.py --tables results/pass1/tables
+Only items in the graded table are used, so an older snapshot of the tables can be checked
+against the current raw outputs with --tables <folder>.
 """
 from __future__ import annotations
 

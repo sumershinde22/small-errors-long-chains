@@ -353,7 +353,7 @@ def fig_error_types(det: pd.DataFrame) -> None:
             s = s[s.error_detail.isin(detail if isinstance(detail, list) else [detail])]
         return int(s.n.sum())
 
-    # Grouping as in RESULTS.md (H2 section). Arithmetic: chains with a wrong step.
+    # Grouping as in the report (H2 section). Arithmetic: chains with a wrong step.
     arith = {"instr": n("arith", "instruction"), "state": n("arith", "carry"),
              "calc": n("arith", "execution"), "other": n("arith", "format")}
     boxes = {"instr": n("boxes", "instruction"),

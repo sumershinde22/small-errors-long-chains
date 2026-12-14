@@ -17,7 +17,7 @@
 set -e
 cd "$(dirname "$0")/.."
 PY=.venv/bin/python
-[ -x "$PY" ] || { echo "no .venv here; create it first (see SETUP.md)" >&2; exit 1; }
+[ -x "$PY" ] || { echo "no .venv here; create it first (see README.md)" >&2; exit 1; }
 RAM=$(( $(sysctl -n hw.memsize) / 1073741824 ))
 if [ "$RAM" -lt 32 ]; then
     echo "Qwen3-8B needs a Mac with 32 GB of memory or more (16.4 GB of bf16 weights); this one has $RAM GB." >&2

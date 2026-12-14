@@ -1,6 +1,0 @@
-{"model": "1.7B", "bits": 16, "variant": "main", "n": 326, "seconds": 794.12, "gen_tokens": 45205, "prompt_tokens": 338647, "gen_tok_per_s": 56.9, "batch_size": 10, "weights_gb": 3.441, "peak_mem_gb": 6.81}
-{"model": "1.7B", "bits": 16, "variant": "p1", "n": 400, "seconds": 1142.52, "gen_tokens": 77544, "prompt_tokens": 421986, "gen_tok_per_s": 67.9, "batch_size": 10, "weights_gb": 3.441, "peak_mem_gb": 6.82}
-{"model": "1.7B", "bits": 16, "variant": "p2", "n": 400, "seconds": 1416.14, "gen_tokens": 98264, "prompt_tokens": 428984, "gen_tok_per_s": 69.4, "batch_size": 10, "weights_gb": 3.441, "peak_mem_gb": 6.88}
-{"model": "1.7B", "bits": 4, "variant": "main", "n": 274, "seconds": 617.57, "gen_tokens": 34445, "prompt_tokens": 284843, "gen_tok_per_s": 55.8, "batch_size": 9, "weights_gb": 0.968, "peak_mem_gb": 3.8}
-{"model": "1.7B", "bits": 4, "variant": "p1", "n": 400, "seconds": 1052.84, "gen_tokens": 70032, "prompt_tokens": 421986, "gen_tok_per_s": 66.5, "batch_size": 9, "weights_gb": 0.968, "peak_mem_gb": 4.02}
-{"model": "1.7B", "bits": 4, "variant": "p2", "n": 400, "seconds": 1257.48, "gen_tokens": 89375, "prompt_tokens": 428984, "gen_tok_per_s": 71.1, "batch_size": 9, "weights_gb": 0.968, "peak_mem_gb": 4.29}

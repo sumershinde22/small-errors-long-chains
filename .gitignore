@@ -13,6 +13,14 @@ M1/*.fls
 M1/*.fdb_latexmk
 M1/*.synctex.gz
 M1/*.blg
+M3/*.aux
+M3/*.log
+M3/*.out
+M3/*.fls
+M3/*.fdb_latexmk
+M3/*.synctex.gz
+M3/*.blg
+M3/*.bbl
 # Course handouts and templates (the instructor's material, not this project's)
 /CS6180-Project Details-1.pdf
 /M2: Async Project Progress Presentation.pdf

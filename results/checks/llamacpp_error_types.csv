@@ -1,0 +1,9 @@
+engine,model,bits,family,instruction,carry,execution,format,final,chains
+MLX,1.7B,4,arith,49,0,2,10,0,1200
+MLX,1.7B,4,boxes,175,79,240,0,15,1200
+MLX,1.7B,16,arith,3,0,0,0,0,1200
+MLX,1.7B,16,boxes,55,142,150,0,24,1200
+llama.cpp,1.7B,4,arith,11,0,0,0,0,1200
+llama.cpp,1.7B,4,boxes,38,96,320,0,28,1200
+llama.cpp,1.7B,16,arith,3,0,0,0,0,1200
+llama.cpp,1.7B,16,boxes,54,139,150,0,25,1200

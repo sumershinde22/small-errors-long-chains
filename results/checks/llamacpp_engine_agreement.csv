@@ -1,0 +1,9 @@
+comparison,family,format,n,same_verdict,same_answer
+bf16 (MLX) vs bf16 (llama.cpp),arith,cot,1200,1.0,1.0
+bf16 (MLX) vs bf16 (llama.cpp),arith,direct,1200,0.9975,0.8916666666666667
+bf16 (MLX) vs bf16 (llama.cpp),boxes,cot,1200,0.9841666666666666,0.9766666666666667
+bf16 (MLX) vs bf16 (llama.cpp),boxes,direct,1200,0.9891666666666666,0.9733333333333334
+4-bit RTN g64 (MLX) vs Q4_K_M (llama.cpp),arith,cot,1200,0.9516666666666667,0.9508333333333333
+4-bit RTN g64 (MLX) vs Q4_K_M (llama.cpp),arith,direct,1200,0.9283333333333333,0.325
+4-bit RTN g64 (MLX) vs Q4_K_M (llama.cpp),boxes,cot,1200,0.7783333333333333,0.7083333333333334
+4-bit RTN g64 (MLX) vs Q4_K_M (llama.cpp),boxes,direct,1200,0.7958333333333333,0.48083333333333333

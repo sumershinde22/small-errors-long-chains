@@ -1,4 +1,4 @@
-# Results (M2): does quantization error compound with reasoning depth?
+# Results (M2, plus M3 checks): does quantization error compound with reasoning depth?
 
 **Status, Nov 15, 2026.** The full design has run; pass 2 finished at 2:09 AM. It covers:
 
@@ -10,6 +10,11 @@ That is 72,000 graded generations, plus 1,000 MMLU questions per model and preci
 below comes from the final tables in [`results/tables/`](results/tables/). The pass-1 snapshot
 (100 items per cell, no depth 12) is kept in [`results/pass1/`](results/pass1/), and
 [What pass 2 changed](#what-pass-2-changed) lists the differences.
+
+**Added Dec 13 for M3:** two checks on Qwen3-1.7B, GSM-Symbolic word problems and llama.cpp's
+Q4_K_M format (2,400 and 9,600 more answers). They are in
+[M3 checks](#m3-checks-dec-13-natural-language-and-llamacpp), and their tables in
+[`results/checks/`](results/checks/). Qwen3-8B has not been run.
 
 ## TL;DR
 
@@ -53,6 +58,14 @@ below comes from the final tables in [`results/tables/`](results/tables/). The p
    | 3 bits | within 5 points only on arithmetic up to 4 steps, and only on 4B |
 
    On 4B, 5-bit weights cost 0.5 GB more than 4-bit (2.77 vs 2.26 GB).
+7. **On word problems (GSM-Symbolic), 4 bits costs Qwen3-1.7B 12-17 points**, against 1.7 on MMLU.
+   The planned test finds no growth in points when one or two clauses are added. Relative to bf16's
+   accuracy, the loss grows with the length of the reference solution, but that view was chosen
+   after seeing the data.
+8. **llama.cpp's Q4_K_M shows the same depth pattern on box swaps, at about half the size**
+   (-12.5 points at 16 steps against -27.5 for MLX 4-bit), and is close to lossless on arithmetic
+   (-1.5 against -18.5). Q4_K_M keeps some layers at 6 bits and uses smaller blocks, so "4-bit"
+   results do not transfer between methods.
 
 ## What pass 2 changed
 
@@ -106,7 +119,8 @@ and the direct-answer cells. Four findings changed:
 | Per-step error ε | Fit Acc(N) ≈ a(1-ε)^N to accuracy | First errors / steps at risk (the maximum-likelihood estimate under a constant per-step rate), with CIs from a paired bootstrap over items | Uses every step, and still works when bf16 makes no errors (ceiling) or accuracy is at the floor |
 | Regression | Mixed-effects logistic, item as a random effect | Conditional logit stratified by item, plus exact McNemar tests per depth (Holm-corrected) | Removes item difficulty exactly for paired data, with no assumption about its distribution |
 | Error taxonomy | Arithmetic slip, wrong carried value, skipped step, looping or format | instruction (wrong one, or skipped ahead), carry, execution, format, final | The same categories, made machine-checkable |
-| Not run yet | GSM-Symbolic; llama.cpp Q4_K_M; Qwen3-8B and Llama-3.2-3B as stretch goals | Planned for M3 | The proposal's timeline puts them in Dec 5-10 |
+| Natural language and llama.cpp | GSM-Symbolic; llama.cpp Q4_K_M | Both run on Dec 13, on Qwen3-1.7B only, at bf16 and 4 bits | Time allowed one model, and 1.7B has the largest 4-bit losses |
+| Not run | Qwen3-8B and Llama-3.2-3B as stretch goals | Not run | Qwen3-8B's 16.4 GB of bf16 weights do not fit on the 16 GB M1 Pro; `scripts/run_8b.sh` is ready for a 32 GB Mac |
 
 ## H1: does the precision penalty grow with depth? Mostly yes
 
@@ -406,6 +420,133 @@ often run locally.
 7. **8 bits is not lossless for 0.6B when it answers directly.** On 1-step direct arithmetic it
    drops from 76.5% to 64.5% (and to 56% at 5 bits), while its step-by-step answers are unaffected.
 
+## M3 checks (Dec 13): natural language and llama.cpp
+
+Both checks use Qwen3-1.7B, the size with the largest 4-bit losses, on the same M1 Pro. Full tables:
+[`results/checks/summary.md`](results/checks/summary.md), made by `scripts/analyze_checks.py`.
+
+### GSM-Symbolic: a large 4-bit cost on word problems, but not one that grows in points
+
+**Design.** GSM-Symbolic (Mirzadeh et al., 2024) turns GSM8K problems into templates with new names
+and numbers. P1 adds one clause to each template and P2 adds two. I used the 50 templates that exist
+in all three versions, with instances 0-7 of each: 400 problems per version, the same problem slots
+in every version. Prompts are 8-shot chain of thought with the standard GSM8K examples (Wei et al.,
+2022), as in the GSM-Symbolic paper, given as chat turns, plus one line asking for a final "The
+answer is N." Without that line, 12 of 12 pilot answers were Markdown and LaTeX with no answer line.
+With it, at least 99% of answers end with one, and at most 1% hit the 640-token cap. Greedy
+decoding, bf16 and 4-bit MLX weights, as in the main sweep.
+
+| | GSM-Symbolic | P1 (+1 clause) | P2 (+2 clauses) |
+|---|---|---|---|
+| bf16 | 71.0% | 49.2% | 28.2% |
+| 4-bit | 54.2% | 37.0% | 16.5% |
+| 4-bit change (95% CI) | -16.8 (-23.5 to -10.0) | -12.2 (-19.0 to -4.8) | -11.7 (-19.3 to -4.7) |
+| 4-bit accuracy as a share of bf16's | 76% | 75% | 58% |
+
+CIs come from a bootstrap over templates; all three changes are significant (exact McNemar, p ≤
+3e-6). On MMLU, the same model loses only 1.7 points at 4 bits (53.1% to 51.4%, p = 0.24).
+
+![GSM-Symbolic](results/checks/fig_gsm_symbolic.png)
+
+*`fig_gsm_symbolic`:* accuracy per version (left), the 4-bit change by the number of calculations
+in the reference solution (middle), and 4-bit accuracy as a share of bf16's on the same problems
+(right, exploratory).
+
+- **The hidden cost carries over to natural language.** Single-step MMLU barely moves at 4 bits,
+  while grade-school word problems lose 12-17 points.
+- **In points, the loss does not grow with added clauses.** P1 and P2 lose 4.5 and 5.0 points
+  *less* than the main version (CIs -2.0 to 12.8 and -2.5 to 12.0). A conditional logit stratified
+  by problem slot agrees: the 4-bit x P1 and 4-bit x P2 terms are +0.43 (p = 0.09) and +0.25 (p =
+  0.36) on the log-odds scale. This was the planned test, and it does not show compounding.
+- **Relative to what bf16 gets right, the loss does grow on long problems (exploratory).** I chose
+  this view after seeing the results, so it needs confirming on fresh data. The number of
+  calculations in each problem's reference solution (its "=" signs) gives a per-problem depth: 3.5
+  on average for the main version, 4.8 for P1 and 6.1 for P2. 4-bit keeps 81% of bf16's accuracy
+  on problems with up to 4 calculations, 71% at 5, 51% at 6-7 (CI 38-64%) and 27% at 8 or more
+  (CI 11-48%). In points the loss stays between 9 and 19 at every length, and a paired conditional
+  logit with a 4-bit x log2(steps) term finds nothing (-0.01, p = 0.96).
+- **Why the result is weaker than on the synthetic tasks.**
+  - bf16 accuracy itself falls from 77% on 3-calculation problems to 22% at 8 or more, so there is
+    little accuracy left to lose on long problems: at 8+ calculations 4-bit can lose at most 22
+    points, and it loses 16.
+  - The added clauses change more than the number of steps: they bring new kinds of conditions and
+    distractors.
+  - Counting "=" signs is a rough measure of depth.
+  - With 400 problems per version, the CIs are about ±7 points, so differences smaller than about
+    10 points between versions cannot be detected.
+
+  The compounding model treats accuracy as a product of per-step success rates. On that scale, a
+  constant extra error per step predicts a share that falls with length, which is what the
+  relative view shows. The planned points scale and the log-odds scale do not show it.
+
+### llama.cpp Q4_K_M: the same pattern on long box-swap chains, at about half the size
+
+**Design.** Q4_K_M is the 4-bit format Ollama serves by default. I converted the same Qwen3-1.7B
+snapshot to a BF16 GGUF file and quantized it to Q4_K_M (no importance matrix) with llama.cpp 1.1.1
+(build 12977). Both files then ran the full synthetic design through `llama-server` on the GPU:
+2 tasks x 2 formats x 6 depths x 200 items, 4,800 answers per file. Prompts are sent as token ids
+(a unit test checks they match the MLX prompts token for token), with greedy decoding and the same
+token limits as the MLX sweep. Commands: `scripts/make_gguf.sh` and `scripts/run_llamacpp.py`.
+
+**The two engines agree at bf16.** On the same items, MLX bf16 and llama.cpp BF16 reach the same
+verdict on 100% of step-by-step arithmetic chains and 98.4% of box-swap chains, and their accuracy
+is within 2 points in every cell. So differences between the two 4-bit runs come from the
+quantization method, not from the engine.
+
+![llama.cpp Q4_K_M](results/checks/fig_llamacpp_q4km.png)
+
+*`fig_llamacpp_q4km`:* 4-bit accuracy change against depth for each engine, step-by-step answers,
+with paired bootstrap 95% CIs.
+
+**4-bit accuracy change vs bf16, step-by-step answers** (points, 200 items per cell; **bold**: exact
+McNemar significant after Holm correction within each engine):
+
+| Task | 4-bit method | N=1 | N=2 | N=4 | N=8 | N=12 | N=16 |
+|---|---|---|---|---|---|---|---|
+| Arithmetic | MLX, 4-bit RTN g64 | 0 | 0 | **-5** | 0 | **-5** | **-18.5** |
+| Arithmetic | llama.cpp, Q4_K_M | 0 | 0 | 0 | 0 | -2 | -1.5 |
+| Box swaps | MLX, 4-bit RTN g64 | +1 | +2 | 0 | -3.5 | **-21** | **-27.5** |
+| Box swaps | llama.cpp, Q4_K_M | +1 | -0.5 | -2 | **-9.5** | -9 | **-12.5** |
+
+Errors per 100 steps at risk: arithmetic 0.04 at bf16 in both engines, 0.76 for MLX 4-bit and 0.13
+for Q4_K_M; box swaps 5.4 at bf16, 9.5 for MLX 4-bit and 8.4 for Q4_K_M.
+
+- **On box swaps the depth pattern holds, at about half the size.** Q4_K_M loses at most 2 points
+  up to 4 steps and 9-12.5 points from 8 steps on. Its 4-bit x log2(N) term is -0.27 (CI -0.55 to
+  just below 0, p = 0.05), against -0.73 (p = 2e-5) for MLX 4-bit, and it adds 3.0 errors per 100
+  steps (CI 2.2-3.8), against 4.0 (CI 3.3-4.8).
+- **On arithmetic, Q4_K_M is close to lossless.** It loses at most 2 points at any depth and adds
+  0.09 errors per 100 steps (CI 0.04-0.17), an eighth of what MLX 4-bit adds (0.72). Only 7 answers
+  change between BF16 and Q4_K_M, too few to fit the depth regression.
+- **The added errors are of a different kind.** Q4_K_M's extra first errors on box swaps are a
+  box's contents lost or duplicated (138 to 237 of the 1,200 chains) and a step that copies the
+  previous state unchanged (7 to 66). MLX 4-bit instead adds wrong-instruction errors (55 to 175),
+  which Q4_K_M does not (54 to 38).
+- **Direct answers flip in ways that depend on the method.** Q4_K_M loses 15.5 points on 1-swap
+  direct box answers (57.5% to 42%) and 13 on 2-step direct arithmetic (48.5% to 35.5%), both
+  significant, where MLX 4-bit gains 4.5 and 5 (not significant). Most of the added wrong box
+  answers name the item in a box that the question did not ask about and no swap touched. The two
+  4-bit models give the same direct answer on only 48% of box items and 33% of arithmetic items,
+  against 97% and 89% for the two bf16 runs. The positive depth term for Q4_K_M's direct box
+  answers (+0.40, p = 0.0005) comes from this early loss fading as bf16 accuracy falls toward the
+  floor, not from a smaller per-step cost.
+- **Why Q4_K_M costs less.** It is not the same 4 bits. I did not test which of these matters:
+  - It keeps the output layer and half of the attention-value and feed-forward-down matrices
+    (14 of 28 layers each) at 6 bits, so it averages about 5.0 bits per weight against about 4.5
+    for MLX's 4-bit with group size 64. MLX quantizes the output layer to 4 bits along with the
+    input embeddings, which Qwen3-1.7B shares with it; the GGUF file stores a separate 6-bit copy
+    (the file is 1.28 GB, against 0.97 GB of MLX 4-bit weights).
+  - Its blocks are smaller: a scale and offset per 32 weights instead of per 64.
+  - llama.cpp chooses each block's scale and offset by a search that reduces the rounding error,
+    while MLX's round-to-nearest sets them from each group's range.
+- **Speed.** With 12 requests in parallel, Q4_K_M generated 154 tokens/s over the step-by-step
+  cells against 150 for BF16, so as with MLX, 4 bits does not make the 1.7B model faster on this
+  machine.
+
+So the depth effect on box swaps is not specific to MLX's quantizer, but its size is. At 16 steps
+Q4_K_M loses about half as much as MLX 4-bit on box swaps and a twelfth as much on arithmetic, so
+"4-bit" results for one method do not transfer to another.
+
 ## Limitations
 
 - **Sample size.** With 200 items per cell, single-depth McNemar tests still miss gaps of about 5
@@ -424,25 +565,37 @@ often run locally.
     answers, and the batch size was the only difference.
   - Batch sizes also differ between precisions, so gaps of a point or two between neighbouring
     precisions are within this noise.
-- **Scope.** The results cover one quantization method (round-to-nearest, group size 64), one
-  model family, and synthetic tasks whose step lines restate the instruction. Whether they carry
-  over to natural-language problems (GSM-Symbolic) and to llama.cpp's Q4_K_M is not tested yet.
+- **Scope.** The main sweep covers one quantization method (round-to-nearest, group size 64), one
+  model family (Qwen3, up to 4B), and synthetic tasks whose step lines restate the instruction. The
+  M3 checks add GSM-Symbolic and llama.cpp's Q4_K_M, but only for Qwen3-1.7B at bf16 and 4 bits.
+  No model above 4B and no other model family has been run.
+- **GSM-Symbolic depth.** The added clauses change the kind of problem as well as its length, and
+  counting "=" signs in the reference solution is a rough per-problem depth. The relative
+  (retention) view that shows growth was chosen after seeing the results.
+- **Engines are compared side by side.** The llama.cpp and MLX runs are paired within each engine
+  but not across engines, and the reasons Q4_K_M costs less (6-bit layers, smaller blocks, fitted
+  scales) were not separated.
 - **MMLU** is a weak reference for 0.6B because of its letter bias.
 - **Throughput** includes prompt processing and adaptive batching, so it is not a latency
   measurement.
 
-## Next steps (M3, due Dec 14)
+## Next steps
 
-1. **Natural language.** Run GSM-Symbolic (base, P1, P2) to see whether the trend carries over.
-2. **Ollama's 4-bit format.** Check llama.cpp's Q4_K_M on one model.
-3. **Separate the position effects.** Fit a hazard model with step index, steps remaining and chain
+GSM-Symbolic and llama.cpp's Q4_K_M ran on Dec 13 (see
+[M3 checks](#m3-checks-dec-13-natural-language-and-llamacpp)). Still open:
+
+1. **Report.** Write it in the NeurIPS template (7-12 pages, at least 7 references), due Dec 14.
+2. **Confirm the GSM-Symbolic retention trend** on fresh templates or a second model, since the
+   relative view was chosen after seeing the data.
+3. **Separate Q4_K_M's ingredients.** Run MLX with group size 32, or llama.cpp's Q4_0 (no 6-bit
+   layers), to see which difference makes Q4_K_M cheaper at depth.
+4. **Separate the position effects.** Fit a hazard model with step index, steps remaining and chain
    length as separate terms, to test the mid-chain peak and the step-1 effect of long prompts. Add
    "repeats the previous step" and "stops at the example's length" to the error taxonomy.
-4. **Check the example's influence.** Rerun one cheap cell (1.7B at 4 bits, 4-step arithmetic) with
+5. **Check the example's influence.** Rerun one cheap cell (1.7B at 4 bits, 4-step arithmetic) with
    a 2- or 5-step worked example, to see whether the stops follow the example's length.
-5. **Stretch goals.** Run Qwen3-8B on a Mac with 32 GB or more (`scripts/run_8b.sh` is ready), and
-   Llama-3.2-3B if time allows.
-6. **Report.** Write it in the NeurIPS template (7-12 pages, at least 7 references).
+6. **Larger models.** Run Qwen3-8B on a Mac with 32 GB or more (`scripts/run_8b.sh` is ready), and
+   Llama-3.2-3B for a second model family.
 
 ## Where the numbers come from
 
@@ -464,6 +617,10 @@ often run locally.
 - **`results/figures/`**: `fig1`-`fig5`, as PNG and PDF.
 - **`results/pass1/`**: the same tables, figures and summary for pass 1 alone (100 items per cell,
   no depth 12).
+- **`results/checks/`**, from `scripts/analyze_checks.py`: `summary.md` with every M3-check table,
+  `gsm_*.csv`, `llamacpp_*.csv`, and the two figures. The raw answers are in
+  `results/gsm_symbolic/` and `results/llamacpp/`. The GSM records store no question text;
+  `analyze_checks.py` rebuilds it from the pinned dataset revision, downloading it on first use.
 
 To rebuild the tables and figures from the raw outputs, run the commands below. They write to
 `results/tables/` and `results/figures/`. The pass-1 snapshot is left as it is, and
@@ -472,4 +629,5 @@ To rebuild the tables and figures from the raw outputs, run the commands below. 
 ```bash
 .venv/bin/python scripts/analyze.py
 .venv/bin/python scripts/extra_checks.py
+.venv/bin/python scripts/analyze_checks.py   # M3 checks, writes to results/checks/
 ```

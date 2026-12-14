@@ -1,0 +1,719 @@
+\documentclass{article}
+
+% NeurIPS 2025 style (official file from media.neurips.cc), preprint option: author names shown,
+% no line numbers. The footer notice is replaced with the course line below.
+\PassOptionsToPackage{numbers,sort&compress}{natbib}
+\usepackage[preprint]{neurips_2025}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,calc}
+
+\graphicspath{{figures/}}
+\hypersetup{colorlinks=true,citecolor=blue!50!black,linkcolor=blue!50!black,urlcolor=blue!50!black}
+
+\makeatletter
+\renewcommand{\@noticestring}{CS6180 Generative AI, Fall 2026, Northeastern University. Final project report (M3).}
+\makeatother
+
+\newcommand{\eps}{\varepsilon}
+\newcommand{\pp}{\,pts}
+
+\title{Small Errors, Long Chains: Does Quantization Error\\ Compound with Reasoning Depth?}
+
+\author{%
+  Sumer Shinde \\
+  Khoury College of Computer Sciences\\
+  Northeastern University\\
+  \texttt{shinde.su@northeastern.edu}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Local LLM runtimes run open-weight models at 4-bit weight precision by default, and on standard
+benchmarks this costs very little. But most benchmark questions take a single step, while reasoning
+and agent tasks chain many dependent steps, where a small per-step error could add up. To test this, I built two synthetic tasks (arithmetic chains and box swaps) in which every
+step is equally hard and only the number of steps changes, from 1 to 16. Qwen3 0.6B, 1.7B and 4B
+answered them at bf16 and at 8, 5, 4 and 3 bits with MLX's round-to-nearest quantization (group size
+64), giving 72,000 paired greedy generations that I graded step by step. At 4 bits, Qwen3-1.7B and 4B
+lost at most 3 points on 1- and 2-step chains but 4 to 27.5 points on 16-step chains, while their MMLU
+scores dropped by only 1.7 and 3.2 points. Per-step error rates followed bit width (3 $>$ 4 $>$ 5 $>$
+8 bits $\approx$ bf16). I had expected quantization to add a fixed chance of a slip at every step.
+Instead, the chance of a first error rose over the first few steps before leveling off, and most of
+the added errors came from following the wrong instruction or copying the state forward incorrectly;
+miscalculations were rare. Two follow-up checks on Qwen3-1.7B were more mixed. On
+GSM-Symbolic word problems, 4 bits cost 12 to 17 points, but the loss did not grow when clauses were
+added. With llama.cpp's Q4\_K\_M format, the depth effect on box swaps was about half as large as
+with MLX, and arithmetic was barely affected. Single-step benchmarks therefore understate what 4-bit
+weights cost on long reasoning chains, and the size of that cost depends on which 4-bit method is used.
+\end{abstract}
+
+%=====================================================================================================
+\section{Introduction}
+%=====================================================================================================
+
+Most people who run open-weight LLMs on their own hardware run them quantized. Ollama, for example,
+serves 4-bit weights by default, which cuts weight memory by more than 3$\times$ and lets a 4--8B
+model fit on a laptop. The usual evidence says this is fine: 8-bit and well-tuned 4-bit weight-only
+quantization keep nearly all of the 16-bit accuracy on standard
+benchmarks~\citep{dettmers2023case,kurtic2024bf16}. Those benchmarks mostly ask questions that take
+one step to answer. Step-by-step reasoning and agent workflows are different, because each step
+depends on the one before it. If every step is correct with probability $1-\eps$, an $N$-step chain
+is fully correct with probability $(1-\eps)^N$~\citep{dziri2023faith}. A half-point drop in per-step
+accuracy would be invisible at $N=1$ and would cost about 8 points at $N=16$.
+
+There are signs of this in recent work. Quantized models lose more on harder math
+benchmarks~\citep{li2025quantization,liu2025quantization}, \citet{liu2025quantization} suggest that
+quantization error builds up along long chains of thought, and multi-hop questions lose more than
+single-hop ones~\citep{han2026trap}. In these studies, however, the number of steps changes together
+with the topic, the length of the problem and the knowledge it needs, so it is hard to tell how much
+of the loss comes from depth itself, and none of them looks at where in a chain a quantized model
+first goes wrong.
+
+In this project I tried to isolate depth. I wrote generators for two task families in which every
+step is equally hard, produced items at six depths, and ran three model sizes at five weight
+precisions on exactly the same items, so every comparison is paired. A rule-based grader finds the
+first wrong step in each answer and labels the type of error. The proposal stated three hypotheses.
+\textbf{H1} was that the precision penalty grows with depth even though single-step accuracy and MMLU
+barely move. \textbf{H2} was that quantization adds a constant chance of a slip at every step, which
+would show up as a flat first-error hazard. \textbf{H3} was that writing the steps out limits the
+damage compared with answering directly.
+
+The results support H1. At 4 bits the penalty goes from roughly zero at 1--2 steps to 4--27.5 points
+at 16 steps, and per-step error rates line up with bit width. They do not support H2: the hazard is
+not flat, and the errors that grow are mostly tracking errors. H3 holds only partly, because direct
+answers fail at depth even in bf16. I also ran two smaller checks on Qwen3-1.7B, one on
+natural-language word problems (GSM-Symbolic) and one with a second 4-bit method (llama.cpp's
+Q4\_K\_M), and I end with a rough guide to choosing a bit width by task depth (Table~\ref{tab:rule}).
+The code, raw generations and analysis scripts are in the project
+repository.\footnote{\url{https://github.com/sumershinde22/small-errors-long-chains}}
+
+%=====================================================================================================
+\section{Literature review}
+%=====================================================================================================
+
+Work on post-training weight quantization has steadily pushed bit widths down.
+LLM.int8()~\citep{dettmers2022int8} showed that 8-bit inference can match 16-bit quality, and
+GPTQ~\citep{frantar2023gptq} and AWQ~\citep{lin2024awq} brought weights down to 3--4 bits with small
+increases in perplexity. \citet{dettmers2023case} found that for a fixed memory budget, 4-bit models
+give the best accuracy, and a large evaluation by \citet{kurtic2024bf16} found well-tuned 4-bit models
+within a few points of bf16 on standard benchmarks. \citet{ouyang2025lowbit} report that models
+trained on more tokens per parameter lose more when quantized, which suggests that small, heavily
+trained models like Qwen3 should be affected most.
+
+A few recent papers look at reasoning specifically. \citet{li2025quantization} measured larger
+quantization losses on harder math problems, and \citet{liu2025quantization} found that quantized
+reasoning models lose more on difficult benchmarks and on longer outputs. \citet{han2026trap} argue
+that multi-hop reasoning does not follow the scaling with precision seen on simpler tasks.
+\citet{dutta2024accuracy} point out a problem with how such losses are measured: two models can have
+the same accuracy while disagreeing on many individual answers. All of these studies use existing
+benchmarks, so depth is mixed up with difficulty and content.
+
+On depth itself, \citet{dziri2023faith} showed that transformer errors multiply across compositional
+steps, which is the model behind the $(1-\eps)^N$ argument above. My box-swap task is close to the
+entity-tracking task of \citet{kim2023entity}. GSM-Symbolic~\citep{mirzadeh2025gsm} turns
+GSM8K~\citep{cobbe2021gsm8k} problems into templates and adds one or two extra clauses (P1, P2), which
+lowers accuracy for most models. I use chain-of-thought prompting~\citep{wei2022cot} to get
+step-by-step answers. \citet{liu2024lost} found that models use information in the middle of a long
+context worse than at its start or end, which turned out to be relevant to the hazard results in
+Section~\ref{sec:h2}.
+
+These papers shaped the design. Since the reasoning studies only vary depth by switching benchmarks,
+I built tasks in which depth is the only thing that changes, with the per-step error rate of
+\citet{dziri2023faith} as the main statistic. Entity tracking gave me a second task without
+arithmetic, GSM-Symbolic a way to vary depth in natural language, and \citet{dutta2024accuracy} the
+reason to pair every comparison on the same items.
+
+%=====================================================================================================
+\section{Methodology}
+%=====================================================================================================
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    font=\scriptsize,
+    box/.style={draw=black!55, rounded corners=2pt, fill=#1, align=left, inner sep=4pt},
+    box/.default=white,
+    stage/.style={draw=blue!50!black, rounded corners=2pt, fill=blue!6, align=center, inner sep=3.5pt,
+                  text width=4.7cm, minimum height=0.8cm},
+    arr/.style={-{Latex[length=2mm]}, thick, blue!50!black},
+  ]
+  % ---- left: example item -------------------------------------------------------------------
+  \node[box=black!3, text width=6.3cm] (prompt) {%
+    \textbf{Problem} (arithmetic chain, $N=4$; the 3-step worked example is not shown)\\[1pt]
+    \texttt{Start with the number 37 and apply these}\\
+    \texttt{operations in order:}\\
+    \texttt{1. add 8 \quad\; 2. multiply by 2}\\
+    \texttt{3. subtract 15 \; 4. add 6}};
+  \node[box=green!6, text width=2.9cm, below=2.5mm of prompt.south west, anchor=north west] (ref) {%
+    \textbf{bf16 answer}\\[1pt]
+    \texttt{Step 1: 37 + 8 = 45}\\
+    \texttt{Step 2: 45 * 2 = 90}\\
+    \texttt{Step 3: 90 - 15 = 75}\\
+    \texttt{Step 4: 75 + 6 = 81}\\
+    \texttt{Answer: 81} \hfill\textcolor{green!45!black}{\textbf{correct}}};
+  \node[box=red!5, text width=2.9cm, below=2.5mm of prompt.south east, anchor=north east] (bad) {%
+    \textbf{3-bit answer}\\[1pt]
+    \texttt{Step 1: 37 + 8 = 45}\\
+    \texttt{Step 2: 45 * 2 = 90}\\
+    \texttt{\textcolor{red!70!black}{Step 3: 90 + 6 = 96}}\\
+    \texttt{Step 4: 96 + 6 = 102}\\
+    \texttt{Answer: 102}};
+  \node[below=1mm of bad.south east, anchor=north east, align=right, text=red!60!black] (lab) {%
+    first error: step 3, \emph{instruction}\\(applied step 4's operation)};
+  % ---- right: pipeline ----------------------------------------------------------------------
+  \node[stage, right=7mm of prompt.north east, anchor=north west] (s1) {%
+    \textbf{Items}: arithmetic chains, box swaps\\ $N\in\{1,2,4,8,12,16\}$, 200 items each};
+  \node[stage, below=3.5mm of s1] (s2) {%
+    \textbf{Models}: Qwen3 0.6B / 1.7B / 4B\\ bf16, 8, 5, 4, 3 bits (MLX RTN, $g=64$)};
+  \node[stage, below=3.5mm of s2] (s3) {%
+    \textbf{Generate}: same prompts, greedy\\ step by step \emph{or} direct answer};
+  \node[stage, below=3.5mm of s3] (s4) {%
+    \textbf{Grade}: first wrong step $k$, error type\\ (instruction, carry, execution, format, final)};
+  \node[stage, below=3.5mm of s4] (s5) {%
+    \textbf{Paired analysis} vs bf16: McNemar, per-step\\ error $\hat\eps$, hazard $h_k$, conditional logit};
+  \foreach \a/\b in {s1/s2,s2/s3,s3/s4,s4/s5} \draw[arr] (\a) -- (\b);
+\end{tikzpicture}
+\caption{\textbf{Design.} Left: an example item (problem text shortened; Appendix~\ref{app:prompts}
+has the exact prompt) with a correct answer and an illustrative wrong answer showing an instruction
+error, the most common first error in low-precision arithmetic. Because each step line restates its
+instruction, the grader can tell which instruction the model followed. Right: the pipeline. Every
+precision answers the same items with the same prompts.}
+\label{fig:design}
+\end{figure}
+
+\subsection{Depth-controlled tasks}
+Both task families are built so that every step is about equally hard. In an arithmetic chain the
+model starts from a two-digit number and applies $N$ operations in order: add or subtract a number
+from 2 to 19, or multiply by 2 or 3. The operations are chosen so that every intermediate value stays
+between 1 and 99, so later steps are no harder than early ones. In a box-swap item, five boxes A--E
+start with five different items, $N$ swaps are applied, and the question asks what one box holds at
+the end (chance is 20\%). I generated 200 items for each family at $N\in\{1,2,4,8,12,16\}$ from fixed
+string seeds and stored every intermediate state for grading.
+
+\subsection{Models, quantization and prompts}
+I used Qwen3 0.6B, 1.7B and 4B~\citep{yang2025qwen3} in non-thinking mode, loaded from pinned
+Hugging Face snapshots. The weights are quantized when the model loads, using MLX's group-wise affine
+round-to-nearest (RTN) quantization~\citep{hannun2023mlx} with group size 64 on every linear and
+embedding layer, at 8, 5, 4 and 3 bits, with bf16 as the reference. Nothing else changes between runs.
+
+Each prompt is a short chat with one fixed 3-step worked example followed by the actual problem. In
+the \emph{step-by-step} format the model writes one line per step that repeats the instruction and
+gives the result (Figure~\ref{fig:design}), then a final answer line. In the \emph{direct} format it
+writes only the answer line. I added the worked example after a pilot in which 0.6B, without it,
+answered direct questions by repeating the start value or a box letter. Decoding is greedy, and the
+token limit is about 1.5 times the length of a perfect answer (24 tokens per arithmetic step and 40 per
+swap, plus 24, and 16 tokens for direct answers). The main design (Table~\ref{tab:design}) has 72,000
+generations in total. As a single-step reference I also scored a 1,000-question MMLU
+subset~\citep{hendrycks2021mmlu} by comparing the logits of the answer letters.
+
+\begin{table}[t]
+  \centering\small
+  \caption{Experimental design. Depth and precision are the manipulated variables; prompts, decoding,
+    token caps, items and quantization method are fixed within each comparison.}
+  \label{tab:design}
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    Factor & Main sweep (M2) & Checks (M3, Qwen3-1.7B only) \\
+    \midrule
+    Depth & $N\in\{1,2,4,8,12,16\}$, 200 items per cell & GSM-Symbolic, P1, P2 (400 problems each) \\
+    Precision & bf16, 8, 5, 4, 3 bits (MLX RTN, $g=64$) & bf16, 4-bit; llama.cpp BF16, Q4\_K\_M \\
+    Model & Qwen3-0.6B, 1.7B, 4B & Qwen3-1.7B \\
+    Format & step by step; direct answer & 8-shot chain of thought; both (llama.cpp) \\
+    Task & arithmetic chains; box swaps; MMLU & word problems; both synthetic tasks \\
+    Size & 72,000 generations + 15,000 MMLU & 2,400 (GSM) + 9,600 (llama.cpp) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Grading and error taxonomy}
+Grading is done by a parser rather than an LLM judge. It compares each step line with the stored
+states and reports the first wrong step $k$ and the kind of error. An \emph{instruction} error means
+the model applied the wrong instruction or skipped ahead to the next one. A \emph{carry} error means a
+wrong value or box state was carried into the line. An \emph{execution} error means the instruction
+and starting state were right but the result was wrong, such as an arithmetic slip or an item lost or
+duplicated in a swap. \emph{Format} errors are missing or malformed lines and truncated answers, and a
+\emph{final} error means every step was right but the final answer was not. Accuracy always refers to
+the final answer.
+
+\subsection{Statistics}
+Every comparison is between a quantized model and bf16 on the same items. For accuracy differences
+in a single cell I use exact McNemar tests~\citep{mcnemar1947}, Holm-corrected~\citep{holm1979} across
+the six depths for each model, task, format and precision.
+
+The main statistic for step-by-step answers is the per-step error rate $\hat\eps$: the number of
+chains with a first error divided by the number of steps at risk. A chain contributes the steps up to
+and including its first error, or all $N$ steps if it has none. Under a constant per-step rate this is
+the maximum-likelihood estimate. It uses every step, and it still works when bf16 is at the ceiling or
+accuracy is at the floor, where a curve fit would not. Confidence intervals for differences from bf16
+come from a paired bootstrap over items (2,000 resamples, stratified by depth).
+
+To test whether the penalty grows with depth, I fit a conditional logistic regression stratified by
+item, $\mathrm{logit}\,P(y_{ip}=1)=\alpha_i+\beta\,q_p+\gamma\,q_p\log_2 N_i$, where $q_p=1$ for the
+quantized model. A negative $\gamma$ means the penalty grows with depth, and conditioning on the item
+removes item difficulty without assuming anything about its distribution. Finally, the first-error
+hazard $h_k$ is the probability that the first error falls at step $k$, given that steps
+$1,\dots,k{-}1$ were correct. A constant per-step slip would make $h_k$ flat. I fit
+$\mathrm{logit}\,h_k=a+b\log_2 k$ and also check the shape within chains of a fixed length.
+
+\subsection{Changes from the proposal}
+\label{sec:pivots}
+A few things changed after the proposal. I added 5 bits to see where between 8 and 4 bits the losses
+start. The sweep ran in two passes, first 100 items at $N\in\{1,2,4,8,16\}$ (10 hours) and then depth
+12 and a top-up to 200 items (13 more hours). The worked
+example came from the pilot problem described above. The proposal planned to estimate $\eps$ by
+fitting $\mathrm{Acc}(N)\approx a(1-\eps)^N$, but counting first errors and steps at risk uses more of
+the data and copes with the ceiling and floor. I also replaced the planned mixed-effects logistic
+model with the conditional logit, which handles paired items more cleanly, and renamed the proposal's
+error categories so the parser can assign them. GSM-Symbolic ran on 400 problems per version instead
+of about 300, and both checks ran only on Qwen3-1.7B. Neither stretch goal was run: Qwen3-8B (planned
+for Colab, since its bf16 weights do not fit in 16\,GB) and Llama-3.2-3B.
+
+%=====================================================================================================
+\section{Results}
+%=====================================================================================================
+
+\subsection{Accuracy as depth grows (H1)}
+\label{sec:h1}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{fig_heatmap_gap}
+  \caption{\textbf{Accuracy change vs bf16} in percentage points for step-by-step answers (200 items
+    per cell) and MMLU (1,000 questions). Bold values are significant (exact McNemar with Holm
+    correction; for MMLU, $p<0.05$).}
+  \label{fig:heatmap}
+\end{figure}
+
+Figure~\ref{fig:heatmap} shows the accuracy change at every model, precision and depth for
+step-by-step answers, and Table~\ref{tab:eps} gives the per-step error rates.
+
+At 8 bits I found no difference from bf16. No step-by-step gap is significant at any depth for any
+model, the largest is 3.5 points, and none of the per-step rates differ significantly from bf16. 5 bits
+is almost as good. For 1.7B and 4B no single-depth gap is significant (the largest is $-5.5$ points),
+although box swaps get slightly more errors per step: 1.2 more per 100 steps for 1.7B (95\% CI 0.6 to
+1.75) and 0.3 for 4B (0.1 to 0.5). The 0.6B model is more fragile, and its box swaps get clearly worse
+at 5 bits ($+15.8$ per 100 steps).
+
+The 4-bit results are the main finding. Qwen3-1.7B loses 5 and 18.5 points on 12- and 16-step
+arithmetic and 21 and 27.5 points on box swaps of the same lengths, all significant, while at $N=1$
+the changes are 0 and $+1$. For Qwen3-4B the only significant gaps are at 16 steps: $-4$ on arithmetic
+(8 chains lost and none gained, Holm $p=0.047$) and $-9.5$ on box swaps ($p=0.008$). On MMLU the same
+two models lose only 1.7 points (not significant) and 3.2 points. The one other significant 4-bit gap
+for 1.7B, $-5$ on 4-step arithmetic, has a different cause: in 10 of the 200 chains the model stopped
+after 3 steps, the length of the worked example.
+
+At 3 bits, Qwen3-4B behaves the way the compounding model predicts. From $N=1$ to 16 the gap goes 0,
+0, $-2.5$, $-11$, $-27$, $-39$ on arithmetic and $-7$, $-22$, $-27$, $-65$, $-73$, $-81$ on box swaps,
+even though the model still gets every 1-step arithmetic problem right. At this precision MMLU drops
+too (by 13--24 points), so a single-step benchmark would catch the damage. Qwen3-1.7B mostly breaks at
+3 bits, and Qwen3-0.6B produces almost nothing usable: 99--100\% of its chains are format failures.
+
+\begin{table}[t]
+  \centering\small
+  \caption{\textbf{Per-step error rate} $\hat\eps$, step-by-step answers: first errors per 100 steps at
+    risk, 1,200 chains per cell. Bold: the paired-bootstrap 95\% CI of the difference from bf16
+    excludes zero.}
+  \label{tab:eps}
+  \begin{tabular}{@{}llrrrrr@{}}
+    \toprule
+    Model & Task & bf16 & 8-bit & 5-bit & 4-bit & 3-bit \\
+    \midrule
+    0.6B & arithmetic & 0.42 & 0.38 & 0.48 & 0.60 & \textbf{99.9} (collapse) \\
+    0.6B & box swaps  & 43.8 & 44.4 & \textbf{59.6} & \textbf{74.6} & \textbf{100} (collapse) \\
+    1.7B & arithmetic & 0.04 & 0.04 & 0.05 & \textbf{0.76} & \textbf{16.5} \\
+    1.7B & box swaps  & 5.44 & 5.58 & \textbf{6.65} & \textbf{9.46} & \textbf{65.9} \\
+    4B   & arithmetic & 0    & 0    & 0    & \textbf{0.15} & \textbf{2.61} \\
+    4B   & box swaps  & 0.59 & 0.60 & \textbf{0.88} & \textbf{2.27} & \textbf{25.6} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{fig2_per_step_error}
+  \caption{\textbf{Per-step error rate by precision} (log scale) for step-by-step answers, with 95\%
+    paired-bootstrap CIs. Points on the bottom edge mean no step errors were observed.}
+  \label{fig:eps}
+\end{figure}
+
+The per-step error rates (Table~\ref{tab:eps}, Figure~\ref{fig:eps}) order by bit width for every
+model and task that does not collapse. For 1.7B and 4B, 8 bits stays within 0.15 errors per 100 steps
+of bf16, 5 bits adds 0.3--1.2 per 100 box-swap steps and nothing measurable on arithmetic, 4 bits adds
+0.15--4.0, and 3 bits adds 2.6--60. As \citet{ouyang2025lowbit} would predict, the smallest model is
+hit hardest: at 4 bits the extra box-swap errors per 100 steps are $+30.9$ for 0.6B, $+4.0$ for 1.7B
+and $+1.7$ for 4B.
+
+The regression was less useful than I expected, because at the ceiling almost every changed answer
+is a loss, and at the floor the gap shrinks with depth simply because bf16 falls as well. The cleanest case is 1.7B
+box swaps answered step by step, where bf16 goes from 98\% at $N=1$ to 62\% at $N=16$. There, 4 bits
+gives $\gamma=-0.93$ log-odds per doubling of $N$ (95\% CI $-1.29$ to $-0.57$), while 8 bits ($-0.13$,
+CI $-0.46$ to 0.21) and 5 bits ($+0.20$, CI $-0.12$ to 0.53) show no interaction.
+
+%-----------------------------------------------------------------------------------------------------
+\subsection{Where the first error happens (H2)}
+\label{sec:h2}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.92\linewidth]{fig3_hazard_by_step}
+  \caption{\textbf{First-error hazard by step}, pooled over chain lengths: the share of chains still
+    correct before step $k$ that go wrong at step $k$. Bins with fewer than 30 steps at risk are not
+    drawn. A constant per-step slip would give flat lines.}
+  \label{fig:hazard}
+\end{figure}
+
+\begin{table}[t]
+  \centering\small
+  \caption{\textbf{Hazard trend} $b$ in $\mathrm{logit}\,h_k=a+b\log_2 k$; $b>0$: errors more likely
+    later in the chain. Bold: $p<0.05$. n/a: fewer than 15 first errors (count in brackets).}
+  \label{tab:hazard}
+  \begin{tabular}{@{}llrrrrr@{}}
+    \toprule
+    Model & Task & bf16 & 8-bit & 5-bit & 4-bit & 3-bit \\
+    \midrule
+    0.6B & arithmetic & \textbf{$-$0.39} & \textbf{$-$0.30} & \textbf{$-$0.43} & $-$0.12 & n/a (fails at step 1) \\
+    0.6B & box swaps  & $+$0.10 & $+$0.09 & \textbf{$-$0.18} & \textbf{$-$0.66} & n/a (fails at step 1) \\
+    1.7B & arithmetic & n/a (3) & n/a (3) & n/a (4) & \textbf{$-$0.45} & \textbf{$+$0.53} \\
+    1.7B & box swaps  & $-$0.04 & $-$0.03 & $-$0.04 & \textbf{$+$0.18} & \textbf{$+$0.36} \\
+    4B   & arithmetic & n/a (0) & n/a (0) & n/a (0) & n/a (13) & \textbf{$+$0.50} \\
+    4B   & box swaps  & $-$0.21 & $-$0.17 & $-$0.12 & \textbf{$+$0.25} & \textbf{$+$0.59} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+If quantization only added a fixed chance of a slip at each step, the hazard curves in
+Figure~\ref{fig:hazard} would be flat. At bf16, 8 and 5 bits they roughly are for 1.7B and 4B box
+swaps ($|b|\le0.21$ in Table~\ref{tab:hazard}, none significant). But wherever quantization adds errors
+to a model that still gets the first steps right, the fitted trend is positive. That is the case for
+1.7B and 4B at 3 bits on both tasks and at 4 bits on box swaps, so I reject H2. The constant-rate model
+also gets accuracy wrong. For 4B at 3 bits on arithmetic, $\hat\eps=2.6$ per 100 steps predicts that
+97\% of 1-step chains and 65\% of 16-step chains are correct, but the observed values are 100\% and
+55.5\%.
+
+The hazard does not keep rising, though. Pooled over lengths, 4B at 3 bits goes from 0.4\% at steps
+1--2 to 2.4\% at steps 3--4, 4.3\% at 5--8 and 3.7\% at 9--16 on arithmetic. On box swaps it goes from
+10\% at step 1 to 44\% at steps 3--4 and back down to 11\% at steps 9--16. The early rise also shows up
+within each fixed chain length (8, 12 and 16 steps), so pooling does not cause it. The late drop on box swaps could be selection,
+since only 29 of the 200 16-step chains are still correct at step 5. On arithmetic that explanation
+works less well. There, 118 of the 200 16-step chains are still correct at step 13, wrong-instruction
+errors fall from 20 at steps 9--12 to none at steps 13--16, and the peak moves with chain length
+(steps 3--4 in 8-step chains, 5--8 in 12-step chains and 9--12 in 16-step chains). It looks as if the
+middle of a long instruction list is the hardest part to keep track of, which resembles the position
+effect \citet{liu2024lost} found for long contexts.
+
+Most of the errors that grow are tracking errors. In the 194 arithmetic chains where 4B at 3 bits
+writes a wrong step, the first wrong step uses the wrong instruction or jumps ahead in 135 cases and
+carries a wrong value forward in 48. Only 10 are miscalculations. On box swaps, 627 of its 835 failed
+chains corrupt the five-box state while copying it to the next line (412 lose or duplicate an item and
+215 change a box the swap did not touch), and 165 apply the wrong swap. This was the alternative to H2
+given in the proposal, where the model loses track of which instruction comes next and what the
+current state is. Figure~\ref{fig:errtypes} in the appendix breaks the error types down for every
+cell.
+
+Depth also hurts in a second way that has nothing to do with accumulation. At 4 bits, 26 of 1.7B's
+200 16-step arithmetic chains fail at step 1, compared with 3 of the 200 12-step chains and none of the
+shorter ones. In 21 of the 22 cases where it applies the wrong operation, the number is right and the
+operation is wrong (for example ``28 + 3'' for ``multiply by 3''), and only 13 of the 174 chains that
+get past step 1 fail later. Here the long problem statement itself seems to break the first step,
+which is also why the hazard trend in that cell is negative.
+
+%-----------------------------------------------------------------------------------------------------
+\subsection{Direct versus step-by-step answers (H3)}
+\label{sec:h3}
+
+\begin{table}[t]
+  \centering\small
+  \caption{\textbf{Direct vs step-by-step answers}, Qwen3-4B, accuracy (\%) at bf16 $\to$ 3 bits.}
+  \label{tab:h3}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    Format & Arith., 1 step & Arith., 2 steps & Boxes, 1 step & Boxes, 2 steps \\
+    \midrule
+    Direct answer & 100 $\to$ 98.5 & 88 $\to$ 42.5 & 88.5 $\to$ 36 & 68 $\to$ 29 \\
+    Step by step  & 100 $\to$ 100  & 100 $\to$ 100 & 100 $\to$ 93  & 99.5 $\to$ 77.5 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+I could not run the planned test for H3, which was whether the gap grows faster with depth for
+direct answers. From 4 steps on, bf16 answering directly gets at most 17.5\% of arithmetic chains
+right, and its box-swap accuracy stays near the 20\% chance level, so there is no room for the
+direct-answer gap to grow. Where direct answers still work, they lose much more than step-by-step
+answers (Table~\ref{tab:h3}). The same is true at 4 bits, where the differences are significant:
+answering directly costs 4B 10 points on 2-step arithmetic, 14 on 1-step box swaps and 8.5 on 2-step
+box swaps, while step-by-step answers lose 0--3 points in the same cells, none significant. The
+exception is 1.7B at 3 bits, which does worse step by step than directly on 1-step problems (68\% vs
+89.5\% on arithmetic and 1.5\% vs 41\% on box swaps). At that precision it no longer follows the step
+format. It writes extra steps copied from the worked example and corrupts the box state in 71\% of
+chains. Writing out the steps helped in every case where the model could still follow the format.
+
+%-----------------------------------------------------------------------------------------------------
+\subsection{Word problems: GSM-Symbolic}
+\label{sec:gsm}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{fig_gsm_symbolic}
+  \caption{\textbf{GSM-Symbolic, Qwen3-1.7B.} Left: accuracy per version (Wilson 95\% CIs). Middle:
+    4-bit change by the number of calculations in the reference solution (paired bootstrap CIs).
+    Right: 4-bit accuracy as a share of bf16's on the same problems (exploratory).}
+  \label{fig:gsm}
+\end{figure}
+
+\begin{table}[t]
+  \centering\small
+  \caption{\textbf{GSM-Symbolic}, Qwen3-1.7B, 400 problems per version (50 shared templates $\times$ 8
+    instances). CIs: bootstrap over templates. All three changes are significant (exact McNemar,
+    $p\le3\times10^{-6}$).}
+  \label{tab:gsm}
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    & GSM-Symbolic & P1 (+1 clause) & P2 (+2 clauses) \\
+    \midrule
+    bf16 accuracy & 71.0\% & 49.2\% & 28.2\% \\
+    4-bit accuracy & 54.2\% & 37.0\% & 16.5\% \\
+    4-bit change (95\% CI) & $-$16.8 ($-$23.5, $-$10.0) & $-$12.2 ($-$19.0, $-$4.8) & $-$11.7 ($-$19.3, $-$4.7) \\
+    4-bit as share of bf16 & 76\% & 75\% & 58\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+For this check I used the 50 GSM-Symbolic templates~\citep{mirzadeh2025gsm} that exist in all three
+versions, with instances 0--7 of each, so the same problem slots appear in every version. Prompts are
+8-shot chain of thought with the standard GSM8K exemplars~\citep{wei2022cot} as chat turns, plus one
+line asking the model to finish with ``The answer is N.'' (without it, all 12 pilot answers were
+Markdown and LaTeX with no clear final answer). With it, at least 99\% of answers end with an answer
+line and at most 1\% hit the 640-token limit. The model is Qwen3-1.7B at bf16 and 4 bits in MLX.
+
+The 4-bit cost on word problems is large (Table~\ref{tab:gsm}, Figure~\ref{fig:gsm}). MMLU barely
+moves at 4 bits ($-1.7$ points, $p=0.24$), but GSM-Symbolic loses 12--17 points. The planned test was
+whether this loss grows when clauses are added, and it does not. P1 and P2 lose 4.5 and 5.0 points
+\emph{less} than the main version (CIs $-2.0$ to 12.8 and $-2.5$ to 12.0), and in a conditional logit
+stratified by problem slot the 4-bit $\times$ P1 and 4-bit $\times$ P2 terms are $+0.43$ ($p=0.09$)
+and $+0.25$ ($p=0.36$).
+
+Looking at the results relative to bf16 gives a different picture, but I only tried this view after
+seeing the data, so it should be treated as exploratory. Counting the calculations (``='' signs) in
+each reference solution gives a rough per-problem depth, which averages 3.5 for the main version, 4.8
+for P1 and 6.1 for P2. The 4-bit model keeps 81\% of bf16's accuracy on problems with up to 4
+calculations, 71\% at 5, 51\% at 6--7 (CI 38--64\%) and 27\% at 8 or more (CI 11--48\%). In points the
+loss stays between 9 and 19 at every length, and a regression on log steps finds nothing
+($\gamma=-0.01$, $p=0.96$). The two views disagree because bf16 accuracy itself falls from 77\% on
+3-calculation problems to 22\% at 8 or more, which leaves little to lose in points. Under the
+compounding model accuracy is a product of per-step success rates, so a constant extra per-step error
+would produce exactly this kind of falling ratio. The added clauses also change the kind of problem,
+which makes this comparison less clean than the synthetic one.
+
+%-----------------------------------------------------------------------------------------------------
+\subsection{A second 4-bit method: llama.cpp Q4\_K\_M}
+\label{sec:llama}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.95\linewidth]{fig_llamacpp_q4km}
+  \caption{\textbf{4-bit accuracy change vs depth for two 4-bit methods}, Qwen3-1.7B, step-by-step
+    answers, paired bootstrap 95\% CIs. Each method is paired with its own engine's bf16 run.}
+  \label{fig:llama}
+\end{figure}
+
+\begin{table}[t]
+  \centering\small
+  \caption{\textbf{4-bit change vs bf16 (points) for two methods}, Qwen3-1.7B, step by step, 200 items
+    per cell. Bold: exact McNemar significant after Holm correction within each engine.}
+  \label{tab:llama}
+  \begin{tabular}{@{}llrrrrrr@{}}
+    \toprule
+    Task & 4-bit method & $N=1$ & 2 & 4 & 8 & 12 & 16 \\
+    \midrule
+    Arithmetic & MLX RTN $g=64$ & 0 & 0 & \textbf{$-$5} & 0 & \textbf{$-$5} & \textbf{$-$18.5} \\
+    Arithmetic & llama.cpp Q4\_K\_M & 0 & 0 & 0 & 0 & $-$2 & $-$1.5 \\
+    Box swaps & MLX RTN $g=64$ & $+$1 & $+$2 & 0 & $-$3.5 & \textbf{$-$21} & \textbf{$-$27.5} \\
+    Box swaps & llama.cpp Q4\_K\_M & $+$1 & $-$0.5 & $-$2 & \textbf{$-$9.5} & $-$9 & \textbf{$-$12.5} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Q4\_K\_M is the 4-bit format Ollama uses by default, so I wanted to know whether the MLX results carry
+over to it. I converted the same Qwen3-1.7B snapshot to a BF16 GGUF file, quantized it to Q4\_K\_M
+with llama.cpp~\citep{gerganov2023llamacpp} (build 12977, no importance matrix), and ran the full
+synthetic design through \texttt{llama-server} on the GPU. The prompts were the same token ids as in
+the MLX runs (a unit test checks this), with greedy decoding and the same token limits, for 4,800
+answers per file. At bf16 the two engines agree closely. They give the same verdict on 100\% of
+step-by-step arithmetic chains and 98.4\% of box-swap chains, and their accuracies are within 2 points
+in every cell, so differences between the 4-bit runs should come from the quantization method.
+
+On box swaps, Q4\_K\_M shows the same depth pattern as MLX 4-bit at about half the size
+(Table~\ref{tab:llama}, Figure~\ref{fig:llama}). It loses at most 2 points up to 4 steps and 9--12.5
+points from 8 steps on. Its depth interaction is $\gamma=-0.27$ (CI $-0.55$ to just below 0, $p=0.05$),
+compared with $-0.73$ for MLX 4-bit ($p=2\times10^{-5}$), and it adds 3.0 errors per 100 steps (CI
+2.2--3.8) compared with 4.0 (3.3--4.8). On arithmetic it is close to lossless, losing at most 2 points
+at any depth and adding 0.09 errors per 100 steps (CI 0.04--0.17), about an eighth of MLX 4-bit's 0.72.
+The errors it adds on box swaps are also different. They are mostly items lost or duplicated (138 to
+237 first errors in 1,200 chains) and steps that copy the previous state unchanged (7 to 66), while
+MLX 4-bit mainly adds wrong-instruction errors (55 to 175). Direct answers differ too: Q4\_K\_M
+loses 15.5 points on 1-swap direct box answers, where MLX 4-bit gains 4.5 (not significant).
+
+Part of the explanation is probably that Q4\_K\_M uses more bits than its name suggests. It stores the
+output layer and half of the attention-value and feed-forward-down matrices (14 of 28 layers each) at
+6 bits, for an average of about 5.0 bits per weight against about 4.5 for MLX 4-bit with group size
+64. MLX quantizes the output layer, which Qwen3-1.7B shares with the input embeddings, to 4 bits.
+Q4\_K\_M also uses smaller blocks (32 weights instead of 64) and picks each block's scale and offset
+with a search that reduces rounding error, while MLX takes them from the group's range. I did not test
+which of these differences matters most.
+
+%=====================================================================================================
+\section{Discussion}
+%=====================================================================================================
+
+\begin{table}[t]
+  \centering\small
+  \caption{\textbf{Rough guide to the depth penalty} for step-by-step use of Qwen3-1.7B and 4B on the
+    synthetic tasks. ``Within 5 points'' is relative to bf16 on the same items.}
+  \label{tab:rule}
+  \begin{tabular}{@{}lp{9.2cm}@{}}
+    \toprule
+    Precision & Depth penalty \\
+    \midrule
+    8 bits & None detected at any depth. \\
+    5 bits & None at any single depth; slightly more box-swap errors per step. \\
+    4 bits, MLX RTN $g=64$ & Within 5 points up to 8 steps; 4--27.5 points at 16 steps (1.7B already loses 21 on 12-step box swaps). \\
+    4 bits, Q4\_K\_M (1.7B) & At most 2 points on arithmetic; 9--12.5 points on box swaps from 8 steps. \\
+    3 bits & Within 5 points only on arithmetic up to 4 steps, and only for 4B. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The main takeaway is the gap between what single-step benchmarks show and what happens on long
+chains (Figure~\ref{fig:heatmap}). At 4 bits, MMLU and 1-step accuracy move by a few points at most,
+while 16-step chains lose up to 27.5 points, and word problems show a similar gap (MMLU $-1.7$ against
+GSM-Symbolic $-12$ to $-17$). Someone who only checks single-step benchmarks would conclude that 4 bits
+is safe for tasks where it is not. Table~\ref{tab:rule} summarizes the results as a rough guide: 8 bits
+looked safe at every depth I tested, 5 bits nearly so, and 4 bits only for short chains unless the
+specific 4-bit method has been tested on long ones. On 4B, 5-bit weights take only 0.5\,GB more than
+4-bit (2.77 vs 2.26\,GB). Speed is not much of an argument for 4 bits on this machine either: only 4B
+ran faster (23 to 49 tokens/s), and 1.7B at 4 bits was 5\% slower.
+
+The error analysis suggests that low-bit weights mainly hurt the model's ability to keep track of
+where it is in a long list of instructions and to copy the state forward correctly. Its ability to
+carry out a single step seems less affected. This would also explain why writing the steps out helps
+only partly, since the written state can itself be copied incorrectly.
+
+The Q4\_K\_M comparison surprised me most. It halved the box-swap penalty, nearly removed the
+arithmetic one, and changed which errors showed up. The extra bits in a few layers and the smaller
+blocks cost little memory, so for long-chain use these mixed-precision formats look worth it, although
+I only tested one model. It also means that a result for one 4-bit method should not be assumed to
+hold for another.
+
+%=====================================================================================================
+\section{Limitations}
+%=====================================================================================================
+
+The main sweep uses one quantization method (RTN, group size 64), one model family (Qwen3, up to 4B)
+and synthetic tasks whose step lines restate the instruction, which is not how most real reasoning
+looks. The two checks only cover Qwen3-1.7B. Qwen3-8B (16.4\,GB of bf16 weights) does not fit on the
+16\,GB machine, so it was not run, and neither was a second model family.
+
+Ceiling and floor effects (near-perfect bf16 arithmetic for 1.7B and 4B, direct answers at the floor
+beyond 2--4 steps) weaken the regression and the H3 test. On 3-bit box swaps few chains survive past step 4, so the late part of the hazard curve rests
+on a small, selected group. With 200 items per cell, single-depth tests can miss gaps of about 5
+points when answers change in both directions, and with 400 problems per GSM version, differences
+under about 10 points between versions cannot be detected. Every prompt uses the same 3-step worked
+example, which some 4-bit models copy, and batched greedy decoding is not perfectly reproducible (1 of
+240 direct answers changed between a pilot and the main run), so gaps of a point or two are noise. Finally, the GSM-Symbolic ratio view and my explanation of
+why Q4\_K\_M costs less are exploratory and still need to be confirmed.
+
+%=====================================================================================================
+\section{Conclusion and future work}
+%=====================================================================================================
+
+With everything except depth held fixed, the cost of low-bit weight quantization grew with the number
+of reasoning steps. At 4 bits, Qwen3-1.7B and 4B were nearly lossless on 1- and 2-step chains and on
+MMLU, but lost 4--27.5 points on 16-step chains. At 3 bits, Qwen3-4B followed the full compounding
+curve while still solving every 1-step problem. The added errors were mostly tracking errors, and
+their hazard rose over the first few steps instead of staying flat. On word problems the 4-bit cost
+was large but did not grow in points when clauses were added, and llama.cpp's Q4\_K\_M showed the depth
+effect at about half the size. If a quantized model is going to be used for multi-step tasks, it should
+be tested at the depths it will actually face, with the quantization method that will actually be
+deployed.
+
+There are several things I would do next. The most important is running Qwen3-8B, the size people most
+often run locally, on a Mac with 32\,GB or more (the script is ready), plus Llama-3.2-3B as a second
+model family. To find out why Q4\_K\_M holds up better, I would run MLX with group size 32 and
+llama.cpp's Q4\_0, which has no 6-bit layers. A hazard model with step index, steps remaining and chain
+length as separate terms would test the mid-chain peak more directly, varying the worked example's
+length would show whether the early stops follow it, and the GSM-Symbolic ratio trend needs checking
+on fresh templates. Looking back, I would have varied the worked example
+from the start and made the arithmetic steps harder, so that bf16 Qwen3-4B was not at the ceiling.
+
+\section*{Acknowledgements}
+I used Claude, an AI assistant made by Anthropic, to help format and proofread/edit this report and
+the project code.
+
+\bibliographystyle{abbrvnat}
+\bibliography{refs}
+
+%=====================================================================================================
+\appendix
+\raggedbottom
+\section{Exact prompts}
+\label{app:prompts}
+Each prompt is a three-turn chat (Qwen3 chat template, thinking disabled): the worked example as a
+user turn, its reference answer as an assistant turn, and then the problem. Below is a 2-step
+arithmetic item in the step-by-step format.
+{\scriptsize
+\begin{verbatim}
+[user]      Start with the number 20 and apply these operations in order:
+            1. add 5 / 2. multiply by 3 / 3. subtract 9      [one per line in the prompt]
+            Work through the 3 operations one at a time. Write exactly one line per operation (3 lines
+            in total), in the form "Step k: <previous value> <op> <number> = <result>" using +, - or *.
+            After the last step, write a final line "Answer: <number>". Write nothing else.
+[assistant] Step 1: 20 + 5 = 25 / Step 2: 25 * 3 = 75 / Step 3: 75 - 9 = 66 / Answer: 66
+[user]      Start with the number 10 and apply these operations in order: 1. subtract 3 / 2. add 11
+            Work through the 2 operations one at a time. [same instruction, with 2 lines]
+\end{verbatim}}
+\noindent Box-swap prompts list the start state and the swaps, ask which item is in one box at the
+end, and ask for lines like ``Step k: swap X and Y -\textgreater{} A=\dots, E=\dots''. Direct prompts
+replace the instruction with ``Do not show any work. Reply with a single line `Answer: \textless
+number\textgreater' and nothing else.'', and their worked example shows only the answer line.
+
+\section{Reproducibility}
+\label{app:repro}
+The repository linked in the introduction has the code, the raw generations (JSONL, one line per
+answer), and all tables and figures, including accuracy-by-depth curves for every cell. \texttt{scripts/analyze.py} rebuilds the main-sweep tables and figures from the
+raw outputs in under a minute, and \texttt{scripts/analyze\_checks.py} does the same for the M3
+checks. Items come from string seeds of the form
+\texttt{qdepth-v1:<family>:<depth>:<index>}, so every run sees identical items; decoding is greedy
+(no sampling seed; \texttt{llama-server} runs with temperature 0, top-$k$ 1 and seed 0); batch sizes
+adapt to free memory. Software: Python
+3.12.3, MLX 0.32.4, mlx-lm 0.32.2, transformers 5.23.0, statsmodels 0.15.0, scipy 1.18.1; llama.cpp
+1.1.1 (build 12977). Model snapshots and the GSM-Symbolic revision are pinned. Compute: one Apple M1
+Pro with 16\,GB; the main sweep took about 23 hours, the GSM-Symbolic check about 2 hours and the
+llama.cpp check about 2 hours.
+
+\section{Error types}
+%=====================================================================================================
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.6\linewidth]{fig4_error_types}
+  \caption{\textbf{Type of the first error}, as a share of all step-by-step chains (1,200 per bar).}
+  \label{fig:errtypes}
+\end{figure}
+
+
+\end{document}
